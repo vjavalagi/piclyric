@@ -1,0 +1,102 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>SnapSong</title>
+<style>
+  :root { --bg:#111; --card:#1c1c1c; --fg:#f2f2f2; --muted:#9a9a9a; --accent:#1db954; }
+  * { box-sizing:border-box; }
+  body { margin:0; font:15px/1.5 system-ui, sans-serif; background:var(--bg); color:var(--fg); }
+  main { max-width:640px; margin:0 auto; padding:32px 16px; }
+  h1 { margin:0 0 4px; font-size:28px; }
+  p.sub { margin:0 0 24px; color:var(--muted); }
+  .bar { display:flex; gap:8px; flex-wrap:wrap; align-items:center; margin-bottom:24px; }
+  button, .btn { background:var(--accent); color:#000; border:0; border-radius:999px; padding:8px 16px; font-weight:600; cursor:pointer; text-decoration:none; font-size:14px; }
+  button:disabled { opacity:.5; cursor:default; }
+  #status { color:var(--muted); font-size:13px; }
+  #drop { display:block; border:2px dashed #333; border-radius:12px; padding:32px; text-align:center; cursor:pointer; color:var(--muted); }
+  #drop img { max-width:100%; max-height:320px; border-radius:8px; display:block; margin:0 auto; }
+  #detected { margin:16px 0; display:flex; gap:6px; flex-wrap:wrap; }
+  .chip { background:#262626; border-radius:999px; padding:2px 10px; font-size:13px; }
+  .song { display:flex; gap:12px; background:var(--card); border-radius:12px; padding:12px; margin-bottom:10px; color:inherit; text-decoration:none; }
+  .song img { width:72px; height:72px; border-radius:6px; flex:none; object-fit:cover; }
+  .song .t { font-weight:600; }
+  .song .a, .song .m { color:var(--muted); font-size:13px; }
+  .song blockquote { margin:6px 0 0; font-size:13px; font-style:italic; }
+  #msg { color:var(--muted); }
+</style>
+</head>
+<body>
+<main>
+  <h1>SnapSong</h1>
+  <p class="sub">Upload a photo. Get songs from your Spotify library whose lyrics match it.</p>
+
+  <div class="bar">
+    <a class="btn" id="login" href="/login">Connect Spotify</a>
+    <button id="sync" disabled>Sync library</button>
+    <span id="status"></span>
+  </div>
+
+  <label id="drop">
+    <input type="file" id="file" accept="image/png,image/jpeg" hidden>
+    <span id="dropText">Click to choose a photo</span>
+  </label>
+
+  <div id="detected"></div>
+  <div id="msg"></div>
+  <div id="results"></div>
+</main>
+<script>
+const $ = id => document.getElementById(id);
+
+async function refresh() {
+  const s = await (await fetch('/status')).json();
+  $('login').textContent = s.logged_in ? 'Spotify connected' : 'Connect Spotify';
+  $('sync').disabled = !s.logged_in;
+  $('status').textContent = s.tracks ? `${s.tracks} songs, ${s.with_lyrics} with lyrics, ${s.english} in English` : 'Library not synced yet';
+}
+
+$('sync').onclick = async () => {
+  $('sync').disabled = true;
+  $('status').textContent = 'Syncing. The first run fetches lyrics for thousands of songs and can take 15-30 minutes. Progress is saved as it goes...';
+  const r = await fetch('/sync', { method: 'POST' });
+  const d = await r.json();
+  if (!r.ok) { $("status").textContent = d.detail; return; }
+  await refresh();
+  if (d.lookup_errors) $("status").textContent += ` (${d.lookup_errors} lyric lookups failed, sync again to retry)`;
+  if (d.skipped_playlists.length) $("status").textContent += ` (skipped ${d.skipped_playlists.length} playlists you didn't create)`;
+  return;
+  await refresh();
+};
+
+$('file').onchange = async () => {
+  const f = $('file').files[0];
+  if (!f) return;
+  $('dropText').innerHTML = `<img src="${URL.createObjectURL(f)}" alt="">`;
+  $('detected').innerHTML = ''; $('results').innerHTML = ''; $('msg').textContent = 'Looking...';
+
+  const body = new FormData(); body.append('photo', f);
+  const r = await fetch('/recommend', { method: 'POST', body });
+  const data = await r.json();
+  if (!r.ok) { $('msg').textContent = data.detail; return; }
+
+  $('detected').innerHTML = Object.entries(data.detected)
+    .map(([t, p]) => `<span class="chip">${t} ${Math.round(p * 100)}%</span>`).join('');
+  $('msg').textContent = data.note || (data.songs.length ? '' : 'No strong lyric matches for this photo.');
+  $('results').innerHTML = data.songs.map(s => `
+    <a class="song" href="${s.url}" target="_blank" rel="noopener">
+      ${s.image ? `<img src="${s.image}" alt="">` : ''}
+      <div>
+        <div class="t">${s.name}</div>
+        <div class="a">${s.artist}</div>
+        <div class="m">${Math.round(s.match * 100)}% match · ${s.because.join(', ')}</div>
+        ${s.lines.map(l => `<blockquote>“${l}”</blockquote>`).join('')}
+      </div>
+    </a>`).join('');
+};
+
+refresh();
+</script>
+</body>
+</html>

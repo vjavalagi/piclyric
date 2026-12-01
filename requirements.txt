@@ -1,0 +1,8 @@
+typesafe-sdk[pil]
+fastapi
+uvicorn[standard]
+python-multipart
+spotipy
+httpx
+python-dotenv
+pillow
