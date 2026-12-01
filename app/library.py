@@ -12,7 +12,7 @@ from .vocab import things_mentioned
 
 CACHE = Path(__file__).resolve().parent.parent / "data" / "library.json"
 LRCLIB = "https://lrclib.net/api"
-USER_AGENT = "snapsong/0.1 (https://github.com/)"
+USER_AGENT = "piclyric/0.1 (https://github.com/vjavalagi/piclyric)"
 
 # Share of words in the lyrics that are common English words. English lyrics in your library score
 # 0.35+, while Punjabi, Hindi, French and Spanish ones score 0.15 or less.

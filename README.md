@@ -1,4 +1,4 @@
-# SnapSong
+# Pic Lyric
 
 Upload a photo, get songs from your Spotify library whose lyrics mention what's in it.
 

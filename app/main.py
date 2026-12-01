@@ -13,7 +13,7 @@ load_dotenv()
 from . import library, matcher  # noqa: E402
 
 ROOT = Path(__file__).resolve().parent.parent
-app = FastAPI(title="SnapSong")
+app = FastAPI(title="Pic Lyric")
 
 auth = SpotifyOAuth(
     client_id=os.environ["SPOTIFY_CLIENT_ID"],
