@@ -3,7 +3,7 @@
 Keep wording and thresholds here so they can be audited and tuned in one place.
 """
 
-from typesafe_sdk import Noul, NoulCriteria
+from typesafe_sdk import Noul, NoulCriteria, Score
 
 MODEL = "jev-latest"
 # Image input is behind an opt-in header at the time of writing.
@@ -11,8 +11,6 @@ IMAGE_HEADERS = {"TypeSafe-Danger-Zone-Images": "true"}
 
 # A Noul above this reads as "yes, that thing is in the photo".
 PRESENT_THRESHOLD = 0.7
-# Re-ranked songs below this aren't shown at all, even if fewer than TOP_N remain.
-MATCH_THRESHOLD = 0.3
 TOP_N = 3
 # Upper bound on songs sent to the re-rank stage.
 SHORTLIST_SIZE = 30
@@ -29,12 +27,14 @@ def thing_in_photo(thing: str) -> Noul:
     )
 
 
-def lyrics_match_photo() -> Noul:
-    """Stage 2: one request per candidate song, with the photo and that song's lyrics in state."""
-    return Noul(
-        instructions="Do the lyrics in `song.lyrics` refer to something that is shown in `photo`?",
-        criteria=NoulCriteria(
-            true="A line of the lyrics names or describes an object, animal, place, or scene that is visible in the photo.",
-            false="The lyrics only share a general mood with the photo, or mention things that are not in it.",
-        ),
+def prominence_in_song(thing: str) -> Score:
+    """Stage 2: how central a thing from the photo is to a song. One request per song, one question per thing."""
+    return Score(
+        instructions=f"How prominent is a {thing} in the song `song`?",
+        criteria=[
+            f"A {thing} comes up in a single passing line.",
+            f"A {thing} comes up in a few separate lines.",
+            f"A {thing} is a recurring image, such as in the hook or chorus.",
+            f"The song is centered on a {thing}, or its title names one.",
+        ],
     )

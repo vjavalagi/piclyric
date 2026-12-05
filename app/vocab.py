@@ -98,11 +98,16 @@ def things_mentioned(lyrics: str) -> set[str]:
     return {thing for thing, pattern in _PATTERNS.items() if pattern.search(lyrics)}
 
 
+def mention_count(lyrics: str, thing: str) -> int:
+    return len(_PATTERNS[thing].findall(lyrics))
+
+
 def matching_lines(lyrics: str, things: set[str], limit: int = 2) -> list[str]:
     """A few lyric lines that mention any of the given things, for display."""
     lines = []
     for line in lyrics.splitlines():
-        if any(_PATTERNS[t].search(line) for t in things):
+        # Choruses repeat; show distinct lines.
+        if line.strip() not in lines and any(_PATTERNS[t].search(line) for t in things):
             lines.append(line.strip())
             if len(lines) >= limit:
                 break

@@ -90,7 +90,7 @@ $('file').onchange = async () => {
       <div>
         <div class="t">${s.name}</div>
         <div class="a">${s.artist}</div>
-        <div class="m">${Math.round(s.match * 100)}% match · ${s.because.join(', ')}</div>
+        <div class="m">${s.because.join(" · ")}</div>
         ${s.lines.map(l => `<blockquote>“${l}”</blockquote>`).join('')}
       </div>
     </a>`).join('');

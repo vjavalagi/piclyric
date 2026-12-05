@@ -2,12 +2,13 @@
 
 import asyncio
 import io
+import math
 
 import PIL.Image
 from typesafe_sdk import AsyncTypeSafeClient, Image
 
 from . import questions as q
-from .vocab import matching_lines
+from .vocab import matching_lines, mention_count
 
 # Jev accepts 280-1568 px per side.
 MIN_SIDE, MAX_SIDE = 280, 1568
@@ -40,22 +41,24 @@ async def detect_things(client: AsyncTypeSafeClient, photo: Image, vocab: list[s
     return {thing: response.nouls[qid].noul for qid, thing in ids.items()}
 
 
-async def lyrics_match(client: AsyncTypeSafeClient, photo: Image, song: dict) -> float:
-    """Stage 2: probability that this song's lyrics refer to something in the photo."""
+async def prominence(client: AsyncTypeSafeClient, song: dict, things: list[str]) -> dict[str, float]:
+    """Stage 2: how central each photo thing is to this song, from 0 (one passing line) to 3 (what it's about)."""
+    ids = {f"thing_{i}": thing for i, thing in enumerate(things)}
     response = await client.system_one(
         model=q.MODEL,
-        state={
-            "photo": photo,
-            "song": {"title": song["name"], "artist": song["artist"], "lyrics": song["lyrics"]},
-        },
-        questions={"match": q.lyrics_match_photo()},
-        extra_headers=q.IMAGE_HEADERS,
+        state={"song": {"title": song["name"], "artist": song["artist"], "lyrics": song["lyrics"]}},
+        questions={qid: q.prominence_in_song(thing) for qid, thing in ids.items()},
     )
-    return response.nouls["match"].noul
+    return {thing: response.scores[qid].score for qid, thing in ids.items()}
+
+
+LEVELS = ["one line", "a few lines", "in the hook", "what the song is about"]
 
 
 async def recommend(image_bytes: bytes, library: list[dict]) -> dict:
-    songs = [s for s in library if s.get("lyrics") and s.get("things")]
+    # The same song can appear under several Spotify track IDs; keep one.
+    unique = {(s["name"].lower(), s["artist"].lower()): s for s in library if s.get("lyrics") and s.get("things")}
+    songs = list(unique.values())
     vocab = sorted({t for s in songs for t in s["things"]})
     if not vocab:
         return {"detected": {}, "songs": [], "note": "No songs with matchable lyrics. Sync your library first."}
@@ -68,33 +71,39 @@ async def recommend(image_bytes: bytes, library: list[dict]) -> dict:
         if not present:
             return {"detected": {}, "songs": [], "note": "Nothing in the photo matched anything your lyrics mention."}
 
-        # Shortlist: songs mentioning a detected thing, strongest overlap first.
-        overlap = {s["id"]: sum(present.get(t, 0) for t in s["things"]) for s in songs}
-        shortlist = sorted((s for s in songs if overlap[s["id"]] > 0), key=lambda s: overlap[s["id"]], reverse=True)
-        shortlist = shortlist[: q.SHORTLIST_SIZE]
+        # Rare things identify the photo better than common ones: a snake is in 50 of your songs, a hat in hundreds.
+        df = {t: sum(t in s["things"] for s in songs) for t in present}
+        rarity = {t: math.log(len(songs) / df[t]) for t in present}
+
+        def overlap(s: dict) -> float:
+            return sum(present[t] * rarity[t] * math.log1p(mention_count(s["lyrics"], t)) for t in present if t in s["things"])
+
+        shortlist = sorted((s for s in songs if overlap(s) > 0), key=overlap, reverse=True)[: q.SHORTLIST_SIZE]
 
         sem = asyncio.Semaphore(8)
 
-        async def score(song: dict) -> float:
+        async def judge(song: dict) -> dict[str, float]:
             async with sem:
-                return await lyrics_match(client, photo, song)
+                return await prominence(client, song, [t for t in present if t in song["things"]])
 
-        scores = await asyncio.gather(*(score(s) for s in shortlist))
+        judged = await asyncio.gather(*(judge(s) for s in shortlist))
 
-    ranked = sorted(zip(shortlist, scores), key=lambda pair: pair[1], reverse=True)
-    picks = [
-        {
+    def fit(levels: dict[str, float]) -> float:
+        return sum(present[t] * rarity[t] * (1 + level) for t, level in levels.items())
+
+    ranked = sorted(zip(shortlist, judged), key=lambda pair: fit(pair[1]), reverse=True)
+    picks = []
+    for s, levels in ranked[: q.TOP_N]:
+        # Lead with the thing that drives the match.
+        order = sorted(levels, key=lambda t: present[t] * rarity[t] * (1 + levels[t]), reverse=True)
+        picks.append({
             "name": s["name"],
             "artist": s["artist"],
             "url": s["url"],
             "image": s["image"],
-            "match": round(p, 3),
-            "because": sorted(set(s["things"]) & present.keys()),
-            "lines": matching_lines(s["lyrics"], set(s["things"]) & present.keys()),
-        }
-        for s, p in ranked
-        if p >= q.MATCH_THRESHOLD
-    ][: q.TOP_N]
+            "because": [f"{t}: {LEVELS[round(levels[t])]}" for t in order],
+            "lines": matching_lines(s["lyrics"], {order[0]}),
+        })
 
     return {
         "detected": {t: round(p, 3) for t, p in sorted(present.items(), key=lambda kv: -kv[1])},
