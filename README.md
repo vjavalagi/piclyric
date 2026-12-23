@@ -1,13 +1,13 @@
 # Pic Lyric
 
-Upload a photo, get songs from your Spotify library whose lyrics mention what's in it.
+Upload a photo, get songs from your Spotify playlists whose lyrics mention what's in it. Built for picking the music sticker on an Instagram Story.
 
 ## How it works
 
-1. **Sync**: pulls every song in the Spotify playlists you created and fetches lyrics from [LRCLIB](https://lrclib.net), cached in `data/library.json`.
+1. **Sync**: pulls every song in the Spotify playlists you created and fetches lyrics from [LRCLIB](https://lrclib.net), cached in `data/library.json`. Non-English songs are excluded.
 2. **Detect** (Jev): one request asks "Is there a {thing} in `photo`?" for every thing in `app/vocab.py` that your lyrics mention.
-3. **Shortlist** (code): songs whose lyrics mention a detected thing (probability > 0.7).
-4. **Re-rank** (Jev): one request per shortlisted song asks whether its lyrics refer to something shown in the photo. Top 3 win.
+3. **Shortlist** (code): songs mentioning a detected thing (probability > 0.7), weighted so rare things (a snake) count more than common ones (a hat). Top 30 go on.
+4. **Re-rank** (Jev): one request per shortlisted song scores how central each detected thing is to the song, from one passing line to what the song is about. Code combines that with detection and rarity; top 3 win.
 
 All question wording and thresholds live in `app/questions.py`.
 
